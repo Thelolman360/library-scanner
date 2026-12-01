@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Our Library | Scan a book</title>
+<style>
+:root{color-scheme:light; font-family:system-ui,sans-serif;color:#20312d;background:#f4f6f4}*{box-sizing:border-box}body{margin:0;padding:22px 15px}main{max-width:480px;margin:auto;background:#fff;padding:22px;border:1px solid #dce4df;border-radius:18px}h1{font-size:1.65rem;margin:0 0 8px}p{line-height:1.5;color:#52615b}label{display:block;font-weight:600;margin:18px 0 6px}input,button{font:inherit;width:100%;padding:13px;border-radius:9px;min-height:46px}input{border:1px solid #aebbb4}button{border:0;background:#245c49;color:white;font-weight:600;cursor:pointer;margin-top:10px}button.secondary{background:#edf2ee;color:#245c49}button:disabled{opacity:.5;cursor:default}#reader{width:100%;overflow:hidden;border-radius:10px;background:#edf2ee;margin-top:15px}#status{min-height:1.5em;overflow-wrap:anywhere}details{margin:20px 0 0;border-top:1px solid #dce4df;padding-top:15px}summary{cursor:pointer}small{display:block;color:#52615b;overflow-wrap:anywhere} [hidden]{display:none!important}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+</head>
+<body><main>
+<h1>Scan a book</h1><p>Point your phone camera at the ISBN barcode on the back of your book.</p>
+<button id="start" type="button">Start camera</button>
+<div id="reader"></div>
+<button id="stop" type="button" class="secondary" hidden>Stop camera</button>
+<p id="status" role="status" aria-live="polite">Ready to scan.</p>
+<label for="isbn">ISBN</label><input id="isbn" type="text" inputmode="numeric" autocomplete="off" placeholder="978…" maxlength="25">
+<button id="go" type="button">Continue to library</button>
+<button id="copy" type="button" class="secondary">Copy ISBN</button>
+<details id="setup"><summary>Library return address</summary><label for="destination">Baserow page URL (HTTPS)</label><input type="url" id="destination" placeholder="https://…/add-book" autocomplete="off"><small>Paste the full page address. Do not include passwords, API keys or other secrets.</small></details>
+<small id="target"></small>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const status=message=>{$('status').textContent=message;};
+const params=new URLSearchParams(location.search);
+$('destination').value=params.get('return')||'';
+function destination(){try{const u=new URL($('destination').value.trim());return u.protocol==='https:'&&!u.username&&!u.password?u:null;}catch{return null;}}
+function showTarget(){const u=destination();$('target').textContent=u?'Return to: '+u.hostname+u.pathname:'No return address set. You can still scan and copy an ISBN.';}
+showTarget();if(!destination())$('setup').open=true;
+$('destination').addEventListener('input',showTarget);
+function cleanISBN(value){return value.replace(/[\s-]/g,'').toUpperCase();}
+function validISBN(s){if(/^97[89]\d{10}$/.test(s)){return [...s].reduce((sum,n,i)=>sum+Number(n)*(i%2?3:1),0)%10===0;}if(/^\d{9}[\dX]$/.test(s)){return [...s].reduce((sum,n,i)=>sum+(n==='X'?10:Number(n))*(10-i),0)%11===0;}return false;}
+let scanner=null,running=false,busy=false,accepted=false;
+function controls(){ $('start').disabled=busy||running;$('stop').hidden=!running;$('stop').disabled=busy; }
+async function stopCamera(){if(!running||!scanner)return;busy=true;controls();try{await scanner.stop();running=false;scanner.clear();}catch(e){status('Could not stop the camera. Close this page if needed.');}finally{busy=false;controls();}}
+function goToLibrary(isbn){const u=destination();if(!u){$('setup').open=true;status('ISBN ready. Enter the library return address or copy the ISBN.');return;}u.searchParams.set('isbn',isbn);location.assign(u.toString());}
+async function onScan(text){const isbn=cleanISBN(text);if(accepted||!validISBN(isbn)||isbn.length!==13)return;accepted=true;$('isbn').value=isbn;status('ISBN found: '+isbn);await stopCamera();goToLibrary(isbn);}
+$('start').addEventListener('click',async()=>{if(busy||running)return;if(!window.isSecureContext||!navigator.mediaDevices){status('Camera access requires an HTTPS page and a supported browser.');return;}if(typeof Html5Qrcode==='undefined'){status('Scanner library could not load. Check your connection and reload.');return;}busy=true;accepted=false;controls();status('Requesting camera access…');try{scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13],verbose:false});await scanner.start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>({width:Math.floor(w*.88),height:Math.floor(h*.52)})},text=>{if(running)void onScan(text);},()=>{});running=true;status('Align the barcode inside the scanning area.');}catch(e){running=false;status('Could not start the camera. Check camera permissions or enter the ISBN manually.');try{scanner?.clear();}catch{}}finally{busy=false;controls();}});
+$('stop').addEventListener('click',async()=>{await stopCamera();if(!running)status('Camera stopped.');});
+$('go').addEventListener('click',async()=>{const isbn=cleanISBN($('isbn').value);if(!validISBN(isbn)){status('Enter a valid ISBN-13 or ISBN-10.');return;}accepted=true;await stopCamera();goToLibrary(isbn);});
+$('copy').addEventListener('click',async()=>{const isbn=cleanISBN($('isbn').value);if(!validISBN(isbn)){status('No valid ISBN to copy.');return;}try{await navigator.clipboard.writeText(isbn);status('ISBN copied.');}catch{$('isbn').focus();$('isbn').select();status('Select and copy the ISBN manually.');}});
+</script></body></html>
